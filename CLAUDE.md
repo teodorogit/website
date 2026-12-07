@@ -52,6 +52,7 @@ Environment:
 - `backend/.env`: copy `backend/.env.example`.
   - The app refuses to boot without `DATABASE_URL`, `FRONTEND_URL` (CORS), `CLERK_SECRET_KEY`, `CLERK_ISSUER`, `OLLAMA_URL`, `CHAT_MODEL` and `EMBEDDING_MODEL` (`src/config/configuration.ts`).
   - In production it also needs `CLERK_JWT_KEY`, so tokens are verified offline.
+  - `POWERBI_API_KEY` and `POWERBI_CLERK_USER_ID` are optional and go together: the app refuses to boot with a key that has no account or is shorter than 32 characters. Both empty turns key access off.
   - `NODE_ENV` must be `development`, `test` or `production`. Unset counts as production, and Swagger and debug logs run only under `development`.
   - Read env only through `EnvConfigService`; add new keys to its `REQUIRED_`/`OPTIONAL_ENV_VARIABLE` lists, `.env.example` and `.env.test`.
   - Ollama needs both models pulled (`BACKEND_SCOPE.md` §5).
@@ -86,7 +87,8 @@ Infrastructure adapters live in `src/infrastructure/<name>/`: `prisma`, `clerk` 
 - **Auth is deny-by-default.**
   - `AuthModule` registers `ClerkAuthGuard` as `APP_GUARD`. It verifies the Bearer token (signature, expiry, `CLERK_ISSUER`, `azp` from `CLERK_AUTHORIZED_PARTIES`, which defaults to `FRONTEND_URL`).
   - The guard then creates or loads the local `users` row from `sub`. There is no login endpoint and no Clerk webhook.
-  - Opt a route out with `@Public()`; only `/api/health` does.
+  - Opt a route out with `@Public()`; only `/api/health` does. `@Public()` skips the guard, so no user is attached: a `@Public()` route that takes `@CurrentUser()` always answers 401.
+  - `@AllowApiKey()` lets a handler also be read with the `X-Api-Key` header (`POWERBI_API_KEY`), authenticated as the one account in `POWERBI_CLERK_USER_ID`. Only `GET /api/dashboard/metrics` has it, for Power BI (`powerbi/README.md`). The key never expires, so put it on read-only handlers only; it is read from the handler, never the controller. Where the header is accepted it is the credential (a wrong key is 401 even with a valid session); elsewhere it is ignored.
 - **Identity and isolation.** The owner of any data is `@CurrentUser().id`, never a body or query field.
   - Every repository method takes `scope: UserScope` and puts `user_id` in every `where`, including updates, deletes, aggregates and raw SQL.
   - Another user's row must look exactly like a missing one (404).

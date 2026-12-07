@@ -37,4 +37,24 @@ describe('EnvConfigService', () => {
             expect(serviceWith({ CHAT_MAX_INFLIGHT_GLOBAL: '2.5' }).chatMaxInflightGlobal).toBe(4);
         });
     });
+
+    describe('powerBiAccess', () => {
+        it('is the key together with the account it reads', () => {
+            expect(serviceWith({ POWERBI_API_KEY: 'secret', POWERBI_CLERK_USER_ID: 'user_abc' }).powerBiAccess).toEqual(
+                {
+                    apiKey: 'secret',
+                    clerkUserId: 'user_abc',
+                },
+            );
+        });
+
+        it.each([
+            [{}],
+            [{ POWERBI_API_KEY: 'secret' }],
+            [{ POWERBI_CLERK_USER_ID: 'user_abc' }],
+            [{ POWERBI_API_KEY: '', POWERBI_CLERK_USER_ID: 'user_abc' }],
+        ])('is off for %p', (env) => {
+            expect(serviceWith(env).powerBiAccess).toBeUndefined();
+        });
+    });
 });

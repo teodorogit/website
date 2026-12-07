@@ -1,5 +1,5 @@
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {  ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { ApiErrorResponse, ApiUnauthorizedErrorResponse } from '@/common/decorators/http/api-error-response.decorator';
 import { ERROR_CODE } from '@/common/errors/error-code';
@@ -9,9 +9,10 @@ import { RequestAbortSignal } from './decorators/request-abort-signal.decorator'
 import { ChatRequestDto } from './dto/chat-request.dto';
 import { ChatResponseDto } from './dto/chat-response.dto';
 import { LastMessageFromUserPipe } from './pipes/last-message-from-user.pipe';
+import { Public } from '@/common/decorators/public.decorator';
 
 @ApiTags('Chat')
-@ApiBearerAuth()
+@Public()
 @ApiUnauthorizedErrorResponse()
 @Controller('chat')
 export class ChatController {

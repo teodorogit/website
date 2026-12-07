@@ -1,17 +1,25 @@
 import { HttpStatus, INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { createE2eApp } from '@/common/test/e2e-app.util';
+import { mockedClerkTokenVerifier } from '@/infrastructure/clerk/mock/clerk-token-verifier.mock';
 import { AUTH_HEADER, authenticateAs } from '@/modules/auth/test/utils/test.utils';
-import { otherUser } from '@/modules/users/test/utils/test.utils';
+import { clerk_user_id, mockedUsersService, otherUser } from '@/modules/users/test/utils/test.utils';
 import { DashboardModule } from '../dashboard.module';
 import { DashboardService } from '../dashboard.service';
 import { buildDashboardMetrics } from '../utils/sales-metrics.util';
 import { day, defaultDashboardSummary, mockedDashboardService, productSales, week } from './utils/test.utils';
 
+/** At least 32 characters, like the boot check demands. */
+const API_KEY = 'e2e-power-bi-key-0123456789abcdefghij';
+
 describe('Dashboard (e2e)', () => {
     let app: INestApplication;
 
     beforeAll(async () => {
+        // The key stands for the default test user.
+        process.env['POWERBI_API_KEY'] = API_KEY;
+        process.env['POWERBI_CLERK_USER_ID'] = clerk_user_id;
+
         app = await createE2eApp({
             imports: [DashboardModule],
             overrides: [{ provide: DashboardService, useValue: mockedDashboardService }],
@@ -20,6 +28,8 @@ describe('Dashboard (e2e)', () => {
 
     afterAll(async () => {
         await app.close();
+        delete process.env['POWERBI_API_KEY'];
+        delete process.env['POWERBI_CLERK_USER_ID'];
     });
 
     beforeEach(() => {
@@ -429,6 +439,75 @@ describe('Dashboard (e2e)', () => {
 
             expect(response.body).toEqual({
                 error: { code: 'INTERNAL_SERVER_ERROR', message: 'Ocorreu um erro inesperado.' },
+            });
+        });
+
+        describe('with the X-Api-Key header (Power BI)', () => {
+            const withKey = (key: string, path = '/api/dashboard/metrics') =>
+                request(app.getHttpServer()).get(path).set('X-Api-Key', key);
+
+            it('200 as the account configured next to the key, with no session token involved', async () => {
+                const authUser = authenticateAs(); // the default user is the configured account
+                mockedDashboardService.getMetrics.mockResolvedValueOnce(metricsOf());
+
+                const response = await withKey(API_KEY).expect(HttpStatus.OK);
+
+                expect(response.body.year).toBe(2026);
+                expect(mockedDashboardService.getMetrics).toHaveBeenCalledWith(authUser, {
+                    year: undefined,
+                    month: undefined,
+                });
+                expect(mockedUsersService.findOrCreateByClerkUserId).toHaveBeenCalledWith(clerk_user_id);
+                expect(mockedClerkTokenVerifier.verify).not.toHaveBeenCalled();
+            });
+
+            it.each([
+                ['a wrong key', 'not-the-key-0123456789abcdefghijklmnop'],
+                ['a prefix of the key', API_KEY.slice(0, -1)],
+                ['the key with different case', API_KEY.toUpperCase()],
+                ['an empty key', ''],
+            ])('401 for %s', async (_, key) => {
+                authenticateAs();
+
+                const response = await withKey(key).expect(HttpStatus.UNAUTHORIZED);
+
+                expect(response.body).toEqual({ error: { code: 'UNAUTHORIZED', message: 'Autenticação necessária.' } });
+                expect(mockedDashboardService.getMetrics).not.toHaveBeenCalled();
+            });
+
+            it('401 for a wrong key even next to a valid session token: the header is the credential', async () => {
+                authenticateAs();
+
+                await withKey('not-the-key-0123456789abcdefghijklmnop')
+                    .set(AUTH_HEADER)
+                    .expect(HttpStatus.UNAUTHORIZED);
+
+                expect(mockedDashboardService.getMetrics).not.toHaveBeenCalled();
+            });
+
+            it('401 when no key is configured: key access is off', async () => {
+                authenticateAs();
+                delete process.env['POWERBI_API_KEY'];
+
+                try {
+                    await withKey(API_KEY).expect(HttpStatus.UNAUTHORIZED);
+                    await withKey('').expect(HttpStatus.UNAUTHORIZED);
+                } finally {
+                    process.env['POWERBI_API_KEY'] = API_KEY;
+                }
+
+                expect(mockedDashboardService.getMetrics).not.toHaveBeenCalled();
+            });
+
+            it('opens nothing else: GET /api/dashboard ignores the header and still needs a session token', async () => {
+                authenticateAs();
+                mockedDashboardService.getDashboard.mockResolvedValueOnce(defaultDashboardSummary());
+
+                await withKey(API_KEY, '/api/dashboard').expect(HttpStatus.UNAUTHORIZED);
+                expect(mockedDashboardService.getDashboard).not.toHaveBeenCalled();
+
+                // A stray header next to a valid session changes nothing there.
+                await withKey('whatever', '/api/dashboard').set(AUTH_HEADER).expect(HttpStatus.OK);
             });
         });
     });

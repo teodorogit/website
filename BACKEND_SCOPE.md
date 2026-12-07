@@ -261,6 +261,14 @@ Regras:
 - Vendas datadas antes do ano 2000 aparecem em `GET /api/sales` e no `sold` de `/api/dashboard`, mas em nenhuma consulta de métricas.
 - `400` com `VALIDATION_ERROR` e `details` para `year` ou `month` inválidos.
 
+Acesso por chave (Power BI). Esta é a única rota que, além do token do Clerk, aceita o cabeçalho `X-Api-Key` com a chave configurada no servidor (`POWERBI_API_KEY`), porque o Power BI não consegue entrar pelo Clerk:
+
+- A chave lê os dados de uma conta fixa, a de `POWERBI_CLERK_USER_ID`, e devolve exatamente a mesma resposta que a sessão dessa conta.
+- Quando o cabeçalho é enviado, ele é a credencial: chave errada é `401`, mesmo que venha junto um token válido.
+- Sem as duas variáveis configuradas, o acesso por chave fica desligado e o cabeçalho resulta em `401`.
+- Em todas as outras rotas o cabeçalho é ignorado; a chave não lê mais nada e não escreve nada.
+- O passo a passo e as consultas prontas do Power Query estão em `powerbi/README.md`.
+
 ### Vendas (`/sales`)
 
 Além dos `GET` e `POST /api/sales` descritos na Home:

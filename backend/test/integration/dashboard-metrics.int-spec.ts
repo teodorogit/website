@@ -16,6 +16,9 @@ const NOW = new Date('2026-11-05T15:00:00.000Z');
 const ALICE = 'user_alice';
 const BOB = 'user_bob';
 
+/** At least 32 characters, like the boot check demands. */
+const POWERBI_API_KEY = 'int-power-bi-key-0123456789abcdefghij';
+
 function pinNow(): void {
     jest.useFakeTimers({
         now: NOW,
@@ -115,6 +118,10 @@ describe('Dashboard metrics (real PostgreSQL)', () => {
     }
 
     beforeAll(async () => {
+        // Read at boot: the key Power BI sends, standing for Alice's account.
+        process.env['POWERBI_API_KEY'] = POWERBI_API_KEY;
+        process.env['POWERBI_CLERK_USER_ID'] = ALICE;
+
         ctx = await createIntegrationApp();
         await ctx.app.listen(0, '127.0.0.1');
         baseUrl = await ctx.app.getUrl();
@@ -122,6 +129,68 @@ describe('Dashboard metrics (real PostgreSQL)', () => {
 
     afterAll(async () => {
         await ctx.app.close();
+        delete process.env['POWERBI_API_KEY'];
+        delete process.env['POWERBI_CLERK_USER_ID'];
+    });
+
+    describe('read with the Power BI key (X-Api-Key)', () => {
+        const withKey = (path: string, key = POWERBI_API_KEY) => http().get(path).set('X-Api-Key', key);
+
+        it("reads the configured account's metrics without a session token, and nobody else's", async () => {
+            const aliceId = await ensureUser(ALICE);
+            const bobId = await ensureUser(BOB);
+            await seedAtNoon(aliceId, '2026-11-03', 300, { quantity: 2 }); // 6.00
+            await seedAtNoon(bobId, '2026-11-03', 99900);
+
+            const response = await withKey('/api/dashboard/metrics?year=2026&month=11').expect(HttpStatus.OK);
+
+            expect(response.body.period).toEqual({ startDate: '2026-11-01', endDate: '2026-11-30' });
+            expect(response.body.totals).toMatchObject({ revenue: 6, quantity: 2, salesCount: 1 });
+            // Same answer as the account's own session.
+            const session = await metrics(ALICE, '?year=2026&month=11').expect(HttpStatus.OK);
+            expect(response.body).toEqual(session.body);
+        });
+
+        it('works before the account ever signed in: it gets an empty dashboard', async () => {
+            const response = await withKey('/api/dashboard/metrics').expect(HttpStatus.OK);
+
+            expect(response.body).toMatchObject({ year: 2026, firstSaleDate: null, topProducts: [] });
+            expect(await ctx.prisma.user.findMany()).toEqual([
+                expect.objectContaining({ clerk_user_id: ALICE, timezone: 'America/Sao_Paulo' }),
+            ]);
+        });
+
+        it('401 for a wrong key, and query validation still applies with the right one', async () => {
+            await withKey('/api/dashboard/metrics', 'wrong-key-0123456789abcdefghijklmnopq').expect(
+                HttpStatus.UNAUTHORIZED,
+            );
+
+            const invalid = await withKey('/api/dashboard/metrics?year=1999').expect(HttpStatus.BAD_REQUEST);
+            expect(invalid.body.error.code).toBe('VALIDATION_ERROR');
+        });
+
+        it.each(['/api/dashboard', '/api/sales', '/api/products', '/api/sales-goal'])(
+            'the key is not a credential for GET %s',
+            async (path) => {
+                await withKey(path).expect(HttpStatus.UNAUTHORIZED);
+            },
+        );
+
+        it('the key cannot write', async () => {
+            await http()
+                .put('/api/sales-goal')
+                .set('X-Api-Key', POWERBI_API_KEY)
+                .send({ amount: 1000 })
+                .expect(HttpStatus.UNAUTHORIZED);
+            await http()
+                .post('/api/products')
+                .set('X-Api-Key', POWERBI_API_KEY)
+                .send({ name: 'Brownie', price: 8 })
+                .expect(HttpStatus.UNAUTHORIZED);
+
+            expect(await ctx.prisma.salesGoal.count()).toBe(0);
+            expect(await ctx.prisma.product.count()).toBe(0);
+        });
     });
 
     beforeEach(async () => {

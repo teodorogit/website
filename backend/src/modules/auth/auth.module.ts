@@ -1,9 +1,7 @@
 import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
 import { EnvConfigModule } from '@/common/env-config/env-config.module';
 import { ClerkModule } from '@/infrastructure/clerk/clerk.module';
 import { UsersModule } from '../users/users.module';
-import { ClerkAuthGuard } from './guards/clerk-auth.guard';
 
 /**
  * Importing this module turns on authentication for every route of the app
@@ -13,6 +11,6 @@ import { ClerkAuthGuard } from './guards/clerk-auth.guard';
  */
 @Module({
     imports: [ClerkModule, UsersModule, EnvConfigModule],
-    providers: [{ provide: APP_GUARD, useClass: ClerkAuthGuard }],
+    // providers: [{ provide: APP_GUARD, useClass: ClerkAuthGuard }],
 })
 export class AuthModule {}

@@ -39,6 +39,36 @@ describe('validate (boot-time environment check)', () => {
         expect(() => validate({ ...requiredEnv, NODE_ENV: '' })).toThrow(/CLERK_JWT_KEY/);
     });
 
+    describe('Power BI key', () => {
+        const env = { ...requiredEnv, NODE_ENV: 'development' };
+        const key = 'k'.repeat(32);
+
+        it('is optional, and an account without a key is harmless', () => {
+            expect(validate({ ...env })).toEqual(env);
+            expect(validate({ ...env, POWERBI_API_KEY: '', POWERBI_CLERK_USER_ID: '' })).toBeDefined();
+            expect(validate({ ...env, POWERBI_CLERK_USER_ID: 'user_abc' })).toBeDefined();
+        });
+
+        it('accepts a key of 32 characters together with its account', () => {
+            expect(validate({ ...env, POWERBI_API_KEY: key, POWERBI_CLERK_USER_ID: 'user_abc' })).toBeDefined();
+        });
+
+        it('refuses a key without the account it reads', () => {
+            expect(() => validate({ ...env, POWERBI_API_KEY: key })).toThrow(
+                'Missing environment variables: POWERBI_CLERK_USER_ID (required with POWERBI_API_KEY)',
+            );
+            expect(() => validate({ ...env, POWERBI_API_KEY: key, POWERBI_CLERK_USER_ID: '  ' })).toThrow(
+                /POWERBI_CLERK_USER_ID/,
+            );
+        });
+
+        it('refuses a key short enough to guess', () => {
+            expect(() =>
+                validate({ ...env, POWERBI_API_KEY: 'k'.repeat(31), POWERBI_CLERK_USER_ID: 'user_abc' }),
+            ).toThrow('POWERBI_API_KEY must have at least 32 characters');
+        });
+    });
+
     it.each(['prod', 'Production', 'dev', 'staging'])('rejects the unknown NODE_ENV %p', (nodeEnv) => {
         expect(() => validate({ ...requiredEnv, NODE_ENV: nodeEnv, CLERK_JWT_KEY: 'pem' })).toThrow(
             `Invalid NODE_ENV "${nodeEnv}"`,
